@@ -6,5 +6,8 @@ local.properties
 *.apk
 *.aab
 *.gguf
+*.ifibak
+ifi-export/
+ifi-backup/
 captures/
 .DS_Store
