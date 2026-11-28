@@ -26,7 +26,19 @@ jobs:
           gradle-version: 8.10.2
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace --console=plain 2>&1 | tee build.log
+
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -n -E "error:|FAILED|What went wrong|e: |CMake Error|ninja: build stopped" -A6 build.log | head -150 > build-errors.txt || true
+          gh release delete build-log --cleanup-tag --yes || true
+          gh release create build-log build.log build-errors.txt --prerelease \
+            --title "Build log (failed)" --notes "Commit ${{ github.sha }}"
 
       - uses: actions/upload-artifact@v4
         with:
