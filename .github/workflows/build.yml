@@ -25,6 +25,12 @@ jobs:
         with:
           gradle-version: 8.10.2
 
+      - name: Install Android NDK and CMake
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;29.0.13113456" "cmake;3.31.6"
+
       - name: Assemble debug APK
         run: |
           set -o pipefail
