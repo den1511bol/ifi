@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -41,14 +42,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.yfeeeee.ifi.chat.ChatViewModel
 import dev.yfeeeee.ifi.chat.Role
 import dev.yfeeeee.ifi.diagnostics.DeviceDiagnostics
+import dev.yfeeeee.ifi.llm.EngineState
 
-private val tabs = listOf("Главная", "Чат", "Диагностика")
+private val tabs = listOf("Главная", "Чат", "Модель", "Диагностика")
 
 @Composable
 fun IfiApp() {
     MaterialTheme {
         var tab by remember { mutableIntStateOf(0) }
         val chatVm: ChatViewModel = viewModel()
+        val modelVm: ModelViewModel = viewModel()
 
         Scaffold(
             bottomBar = {
@@ -67,8 +70,9 @@ fun IfiApp() {
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
                 when (tab) {
-                    0 -> HomeScreen(chatVm, onOpenChat = { tab = 1 }, onOpenDiag = { tab = 2 })
+                    0 -> HomeScreen(chatVm, onOpenChat = { tab = 1 }, onOpenModel = { tab = 2 })
                     1 -> ChatScreen(chatVm)
+                    2 -> ModelScreen(modelVm)
                     else -> DiagnosticsScreen()
                 }
             }
@@ -77,7 +81,8 @@ fun IfiApp() {
 }
 
 @Composable
-private fun HomeScreen(vm: ChatViewModel, onOpenChat: () -> Unit, onOpenDiag: () -> Unit) {
+private fun HomeScreen(vm: ChatViewModel, onOpenChat: () -> Unit, onOpenModel: () -> Unit) {
+    val engineState by vm.engineState.collectAsState()
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -87,15 +92,19 @@ private fun HomeScreen(vm: ChatViewModel, onOpenChat: () -> Unit, onOpenDiag: ()
         Text("Персональный автономный ассистент", style = MaterialTheme.typography.titleMedium)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Версия 0.1.0 (прототип)")
-                Text("Языковая модель: ${vm.engine.name}")
-                Text("Статус модели: ${if (vm.engine.isReady) "готова" else "не подключена"}")
+                Text("Версия 0.2.0 (прототип)")
+                Text("Языковая модель: " + when (engineState) {
+                    EngineState.Ready, EngineState.Generating -> "готова"
+                    EngineState.Loading -> "загружается"
+                    is EngineState.Error -> "ошибка"
+                    EngineState.Unloaded -> "не загружена"
+                })
                 Text("Разработчик: @yfeeeee")
             }
         }
         Button(onClick = onOpenChat, modifier = Modifier.fillMaxWidth()) { Text("Открыть чат") }
-        Button(onClick = onOpenDiag, modifier = Modifier.fillMaxWidth()) {
-            Text("Диагностика устройства")
+        Button(onClick = onOpenModel, modifier = Modifier.fillMaxWidth()) {
+            Text("Модель и диагностика")
         }
     }
 }
@@ -104,6 +113,8 @@ private fun HomeScreen(vm: ChatViewModel, onOpenChat: () -> Unit, onOpenDiag: ()
 private fun ChatScreen(vm: ChatViewModel) {
     val messages by vm.messages.collectAsState()
     val generating by vm.generating.collectAsState()
+    val engineState by vm.engineState.collectAsState()
+    val metrics by vm.metrics.collectAsState()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -112,6 +123,23 @@ private fun ChatScreen(vm: ChatViewModel) {
     }
 
     Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                when (engineState) {
+                    EngineState.Ready -> "Модель готова"
+                    EngineState.Generating -> "Генерация…"
+                    EngineState.Loading -> "Модель загружается…"
+                    is EngineState.Error -> "Ошибка модели (см. вкладку «Модель»)"
+                    EngineState.Unloaded -> "Модель не загружена (вкладка «Модель»)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedButton(onClick = { vm.newChat() }) { Text("Новый чат") }
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
@@ -131,6 +159,13 @@ private fun ChatScreen(vm: ChatViewModel) {
                     }
                 }
             }
+        }
+        metrics?.let { m ->
+            Text(
+                "%d ток., %.1f ток/с, до первого токена %d мс".format(
+                    m.tokens, m.tokensPerSec, m.firstTokenMs),
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),

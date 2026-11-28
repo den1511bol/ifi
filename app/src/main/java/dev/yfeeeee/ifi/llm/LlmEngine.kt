@@ -2,33 +2,68 @@
 package dev.yfeeeee.ifi.llm
 
 import dev.yfeeeee.ifi.chat.ChatMessage
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.StateFlow
 
-/**
- * Контракт локальной языковой модели. Реализации (llama.cpp и др.)
- * подключаются позже без изменений в UI и диалоговой логике.
- */
-interface LlmEngine {
-    val name: String
-    val isReady: Boolean
-
-    /** Потоково отдаёт фрагменты ответа. */
-    fun generate(history: List<ChatMessage>): Flow<String>
+sealed interface EngineState {
+    data object Unloaded : EngineState
+    data object Loading : EngineState
+    data object Ready : EngineState
+    data object Generating : EngineState
+    data class Error(val message: String) : EngineState
 }
 
-/** Заглушка IFI 0.1: модель ещё не подключена. */
-class StubLlmEngine : LlmEngine {
-    override val name = "Заглушка (модель не подключена)"
-    override val isReady = false
+data class ModelConfig(
+    val path: String,
+    val contextSize: Int = 2048,
+    val threads: Int = 4,
+    val systemPrompt: String,
+)
 
-    override fun generate(history: List<ChatMessage>): Flow<String> = flow {
-        val text = "Локальная модель ещё не подключена (IFI 0.1). " +
-            "Это ответ-заглушка для проверки интерфейса."
-        for (word in text.split(" ")) {
-            emit("$word ")
-            delay(30)
-        }
-    }
+data class LoadReport(
+    val modelName: String,
+    val fileMb: Long,
+    val contextSize: Int,
+    val threads: Int,
+    val loadMs: Long,
+    val systemPromptMs: Long,
+    val rssBeforeMb: Int?,
+    val rssAfterMb: Int?,
+    val systemInfo: String,
+)
+
+data class GenMetrics(
+    val tokens: Int,
+    val promptMs: Long,
+    val firstTokenMs: Long,
+    val generationMs: Long,
+    val tokensPerSec: Double,
+    val rssMb: Int?,
+    val peakRssMb: Int?,
+    val stoppedByUser: Boolean,
+)
+
+/**
+ * Контракт локальной языковой модели. UI и диалоговая логика зависят только от него,
+ * поэтому движок или модель можно заменить без переделки интерфейса.
+ */
+interface LlmEngine {
+    val state: StateFlow<EngineState>
+    val loadReport: StateFlow<LoadReport?>
+    val lastMetrics: StateFlow<GenMetrics?>
+
+    /** Загружает модель. Бросает исключение с понятным сообщением при ошибке. */
+    suspend fun load(config: ModelConfig)
+
+    /** Освобождает модель и память. Безопасно вызывать в любом состоянии. */
+    suspend fun unload()
+
+    /** Сбрасывает диалог (контекст), модель остаётся загруженной. */
+    suspend fun newConversation()
+
+    /** Потоково отдаёт ответ на последнее сообщение пользователя из [history]. */
+    fun generate(history: List<ChatMessage>): Flow<String>
+
+    /** Просит остановить текущую генерацию. */
+    fun requestStop()
 }

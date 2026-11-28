@@ -39,7 +39,7 @@ object DeviceDiagnostics {
         rows += "Лимит heap приложения" to "${am.memoryClass} МБ (large: ${am.largeMemoryClass} МБ)"
         rows += "Малый RAM-режим" to am.isLowRamDevice.toString()
         rows += "Свободно во внутренней памяти" to mb(context.filesDir.usableSpace)
-        rows += "Версия IFI" to "0.1.0"
+        rows += "Версия IFI" to "0.2.0"
         return DeviceInfo(rows)
     }
 
